@@ -1,24 +1,5 @@
 # Azure VM + sing-box (Hysteria2 over UDP/443)
 
-A single-small-VM proxy node built for one specific problem: **an ISP that throttles each TCP flow to a few tens of KB/s**. Hysteria2 runs over QUIC/UDP, so the per-TCP-flow limit does not apply, and one 1-vCPU box is enough for ~90 Mbps single-stream / 300+ Mbps aggregate.
-
-## Why a VM and not a PaaS
-
-Azure Container Instances and Container Apps expose **TCP only** — no UDP ingress. Neither ACA, Cloud Run, Fly.io nor Railway can carry QUIC inbound, so a plain VM with a security rule for UDP/443 is the cheapest workable shape.
-
-| Option | UDP ingress | Cost (japaneast, consumption) |
-|---|---|---|
-| Container Apps / Cloud Run / Fly.io | ✗ | — |
-| Container Instances (1 vCPU / 1 GiB + public IP) | ✓ | ≈ $51/mo |
-| **VM Standard_B1s + static public IP** | ✓ | **≈ $17/mo** |
-
-Measured throughput from the client side (same ISP, same hour):
-
-| Path | Single stream | 8–16 streams |
-|---|---|---|
-| Direct TCP to the region | 20–33 KB/s | ~380 KB/s at 16 |
-| Hysteria2 over UDP/443 | **78–94 Mbps** | 247–331 Mbps |
-
 ## Files
 
 | File | Purpose |
@@ -79,12 +60,6 @@ Share link form:
 hysteria2://<password>@<fqdn>:443?sni=<fqdn>&insecure=1#<remark>
 ```
 
-Three things trip people up:
-
-1. **Use the sing-box core, not Xray.** Recent Xray (26.2.6+) refuses `allowInsecure`: "当前节点使用未加密连接…无法通过 26.2.6+ 版本的 Xray 核心连接".
-2. **The client must allow an untrusted certificate** (`insecure`), because a `*.cloudapp.azure.com` label cannot get a Let's Encrypt cert. Put a real domain in front of it if that matters.
-3. **UDP/443 must be allowed on the client network.** Corporate and campus networks that block QUIC make Hysteria2 unusable while TCP proxies still work.
-
 A share link alone is enough for a peer to import the node — no config file or certificate needs to travel.
 
 ## Cost and limits
@@ -94,5 +69,3 @@ A share link alone is enough for a peer to import the node — no config file or
 | Standard_B1s | $0.0136/h ≈ $9.9/mo |
 | Static IPv4 | $0.01/h ≈ $7.3/mo |
 | Egress | 100 GB/mo free, then $0.12/GB |
-
-Shared-password caveat: Hysteria2 supports a `users` array, so give each peer its own password rather than sharing one — otherwise revoking access means rotating the password for everyone.
