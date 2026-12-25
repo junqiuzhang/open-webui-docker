@@ -1,0 +1,8 @@
+# Local test client (hysteria2 official client) — placeholders, not a real node.
+server: __SERVER_NAME__:443
+auth: __HY2_PASSWORD__
+tls:
+  sni: __SERVER_NAME__
+  insecure: true
+socks5:
+  listen: 127.0.0.1:10897

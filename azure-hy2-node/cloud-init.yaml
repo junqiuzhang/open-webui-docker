@@ -1,0 +1,81 @@
+#cloud-config
+#
+# sing-box + Hysteria2 on Azure (UDP/443) — cloud-init template.
+#
+# Replace these two placeholders before use:
+#   __SERVER_NAME__  public FQDN of the VM, e.g. myvm-abc123.japaneast.cloudapp.azure.com
+#   __HY2_PASSWORD__ Hysteria2 password (use a long random string)
+#
+# The self-signed certificate is generated on first boot from __SERVER_NAME__,
+# so no key material is stored in this repository.
+
+write_files:
+  - path: /etc/sing-box/config.json
+    permissions: '0644'
+    content: |
+      {
+        "log": { "level": "info", "timestamp": true },
+        "inbounds": [
+          {
+            "type": "hysteria2",
+            "tag": "hy2-in",
+            "listen": "0.0.0.0",
+            "listen_port": 443,
+            "users": [ { "password": "__HY2_PASSWORD__" } ],
+            "tls": {
+              "enabled": true,
+              "server_name": "__SERVER_NAME__",
+              "alpn": [ "h3" ],
+              "certificate_path": "/etc/sing-box/cert.pem",
+              "key_path": "/etc/sing-box/key.pem"
+            },
+            "masquerade": "https://www.bing.com"
+          }
+        ],
+        "outbounds": [ { "type": "direct", "tag": "direct" } ]
+      }
+  - path: /usr/local/bin/gen-hy2-cert.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      SN="__SERVER_NAME__"
+      mkdir -p /etc/sing-box
+      openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+        -subj "/CN=${SN}" \
+        -addext "subjectAltName=DNS:${SN}" \
+        -keyout /etc/sing-box/key.pem \
+        -out /etc/sing-box/cert.pem
+      chmod 600 /etc/sing-box/key.pem
+      chmod 644 /etc/sing-box/cert.pem
+  - path: /etc/systemd/system/sing-box.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=sing-box service
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      ExecStart=/usr/local/bin/sing-box run -c /etc/sing-box/config.json
+      Restart=always
+      RestartSec=3
+      LimitNOFILE=infinity
+
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/sysctl.d/99-quic.conf
+    content: |
+      net.core.rmem_max = 33554432
+      net.core.wmem_max = 33554432
+      net.core.rmem_default = 2621440
+      net.core.wmem_default = 2621440
+      net.ipv4.udp_mem = 65536 131072 262144
+
+runcmd:
+  - [ bash, -lc, "/usr/local/bin/gen-hy2-cert.sh" ]
+  - [ bash, -lc, "curl -fsSL -o /tmp/sb.tgz https://github.com/SagerNet/sing-box/releases/download/v1.13.13/sing-box-1.13.13-linux-amd64.tar.gz" ]
+  - [ bash, -lc, "tar xzf /tmp/sb.tgz -C /tmp && install -m 755 /tmp/sing-box-1.13.13-linux-amd64/sing-box /usr/local/bin/sing-box" ]
+  - [ bash, -lc, "sysctl --system" ]
+  - [ bash, -lc, "systemctl daemon-reload && systemctl enable --now sing-box" ]
+  - [ bash, -lc, "sleep 3; systemctl is-active sing-box > /var/log/sing-box-boot.txt 2>&1" ]
